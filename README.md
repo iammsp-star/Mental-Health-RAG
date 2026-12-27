@@ -45,7 +45,7 @@ git clone https://github.com/iammsp-star/Mental-Health-RAG.git
 cd Mental-Health-RAG
 
 # Install dependencies
-pip install streamlit langchain langchain-openai langchain-community langchain-huggingface chromadb pypdf
+pip install -r requirements.txt
 
 # Run the app
 streamlit run main.py
