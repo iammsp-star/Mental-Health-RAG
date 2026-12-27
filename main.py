@@ -3,6 +3,7 @@
 
 import os
 import tempfile
+import uuid
 import streamlit as st
 
 # Page configuration
@@ -55,16 +56,22 @@ uploaded_file = st.sidebar.file_uploader(
 
 # ── Load & Index PDF ────────────────────────────────────────
 @st.cache_resource
-def load_and_index_pdf(_file_bytes, file_name):
-    """Save uploaded PDF to a temp file, load, chunk, and index it."""
+def load_and_index_pdf(file_bytes):
+    """Save uploaded PDF to a temp file, load, chunk, and index it.
+
+    The cache is keyed on the PDF contents, so two different files that share a
+    name are indexed separately.
+    """
     # Write to temp file
     with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-        tmp.write(_file_bytes)
+        tmp.write(file_bytes)
         tmp_path = tmp.name
 
-    # Load the PDF
-    loader = PyPDFLoader(file_path=tmp_path)
-    docs = loader.load()
+    # Load the PDF, removing the temp file even if parsing fails
+    try:
+        docs = PyPDFLoader(file_path=tmp_path).load()
+    finally:
+        os.unlink(tmp_path)
 
     # Split into chunks
     splitter = RecursiveCharacterTextSplitter(
@@ -78,15 +85,13 @@ def load_and_index_pdf(_file_bytes, file_name):
         model_name="sentence-transformers/all-MiniLM-L6-v2"
     )
 
-    # In-memory Chroma (no persist needed for cloud)
+    # In-memory Chroma (no persist needed for cloud). The client is shared across
+    # the process, so each PDF needs its own collection to keep passages separate.
     vectorstore = Chroma.from_documents(
         documents=chunks,
         embedding=embedding,
-        collection_name="mental_health",
+        collection_name=f"mental_health_{uuid.uuid4().hex}",
     )
-
-    # Clean up temp file
-    os.unlink(tmp_path)
 
     return vectorstore, len(docs), len(chunks)
 
@@ -103,7 +108,7 @@ if not uploaded_file:
 # Index the PDF
 with st.spinner("📚 Indexing your PDF..."):
     file_bytes = uploaded_file.getvalue()
-    vectorstore, num_pages, num_chunks = load_and_index_pdf(file_bytes, uploaded_file.name)
+    vectorstore, num_pages, num_chunks = load_and_index_pdf(file_bytes)
 
 st.success(f"✅ Indexed **{num_pages} pages** into **{num_chunks} chunks** — ready to answer!")
 
